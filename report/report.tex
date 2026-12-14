@@ -1,0 +1,144 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=16mm,headheight=14pt]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,array,xcolor,fancyhdr,hyperref}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\definecolor{navy}{HTML}{14394C}
+\definecolor{teal}{HTML}{147D83}
+\hypersetup{colorlinks=true,linkcolor=navy,urlcolor=teal}
+\pagestyle{fancy}\fancyhf{}\lhead{\small DSP \& Communications | Topic 7}\rhead{\small DTMF decoder}\cfoot{\thepage\ / 6}
+\setlength{\parindent}{0pt}\setlength{\parskip}{3pt}
+\setlength{\abovedisplayskip}{5pt}\setlength{\belowdisplayskip}{5pt}
+\newcommand{\heading}[1]{\vspace{2pt}{\large\bfseries\color{navy}#1}\par\vspace{2pt}}
+\newcommand{\subhead}[1]{\par\smallskip{\bfseries\color{teal}#1}\par}
+\newcommand{\figcap}[1]{\par{\small\itshape #1}\par}
+\graphicspath{{../figures/}}
+\input{results.tex}
+\begin{document}
+{\color{teal}\bfseries DSP \& COMMUNICATIONS MINI-PROJECT}\par
+{\huge\bfseries\color{navy} DTMF decoder}\par
+{\Large Telephone-key detection with FFT and Goertzel}\par
+Fourth-year Computer Systems Engineering \hfill Topic 7\par
+\textbf{Team:} [Enter names and group number]\par
+\rule{\linewidth}{0.6pt}
+\heading{1. Introduction and objectives}
+Dual-tone multi-frequency (DTMF) signaling represents a telephone keypad symbol by two simultaneous sinusoidal tones. It is used for voice menus and access-code entry. This project develops a software receiver that generates the twelve standard keys, identifies them from their spectral components, and decodes a sequence in the presence of noise. Two spectral estimators are compared: the fast Fourier transform (FFT) and Goertzel's recurrence. The implementation uses Python, NumPy, SciPy, Matplotlib and sounddevice; the interactive interface uses Tkinter. No dedicated hardware is required beyond a computer microphone and a telephone or smartphone DTMF app.
+
+\textbf{Objectives.} Generate and predict DTMF spectra; justify sampling and observation time; design rejection criteria; measure correct-detection rate under white Gaussian noise; acquire real recordings under three conditions; compare simulated and measured performance; and compare algorithmic and measured computational cost.
+
+\subhead{DTMF frequency assignment}
+\begin{center}\small
+\begin{tabular}{lrrrr}\toprule
+Low / high (Hz) & 1209 & 1336 & 1477 & 1633\\\midrule
+697 & 1 & 2 & 3 & A\\770 & 4 & 5 & 6 & B\\852 & 7 & 8 & 9 & C\\941 & * & 0 & \# & D\\\bottomrule
+\end{tabular}\end{center}
+The generator supports 0--9, * and \#. The fourth high-group frequency is evaluated to detect and reject unsupported A--D combinations. The processing chain is: generation or microphone acquisition $\to$ 8 kHz sampling $\to$ DC removal and Hann window $\to$ FFT or Goertzel $\to$ two-group decision $\to$ event decoding.
+\begin{center}\includegraphics[width=.90\linewidth]{spectra_12.png}\figcap{Figure 1. Generated spectra for all twelve keys (100 ms); each has a low and a high peak at its assigned frequencies.}\end{center}
+\textbf{Status:} \RealStatus
+\newpage
+\heading{2. Theoretical background}
+\subhead{2.1 Signal model and sampling}
+For key frequencies $f_L$ and $f_H$, the sampled signal at sampling rate $f_s$ is
+\begin{equation*}
+ x[n]=A\sin(2\pi f_L n/f_s+\phi_L)+A\sin(2\pi f_H n/f_s+\phi_H),\quad 0\leq n<N.
+\end{equation*}
+The implementation uses $A=0.4$ in normalized full-scale units (FS), bounding the clean sum by 0.8 FS. Independent random phases $\phi_L,\phi_H\sim U(0,2\pi)$ are used for isolated Monte Carlo tones. At $f_s=8000$ Hz, Nyquist requires $f_s>2f_{\max}=3266$ Hz. With duration $T$, $N=\operatorname{round}(f_sT)$ and nominal bin spacing $\Delta f=f_s/N=1/T$. The closest DTMF pair is 697 and 770 Hz, separated by 73 Hz.
+\begin{center}\small\begin{tabular}{rrrr}\toprule
+$T$ (ms)&$N$ (samples)&$\Delta f$ (Hz)&Purpose\\\midrule
+50&400&20&Short mandatory tone\\75&600&13.33&Intermediate tone\\100&800&10&Reference simulation\\40&320&25&Continuous receiver frame\\\bottomrule\end{tabular}\end{center}
+Longer observation improves frequency discrimination but increases latency. The Hann main lobe spans roughly $4f_s/N$ between its first zeros; shorter windows therefore reduce selectivity.
+\subhead{2.2 Windowing and FFT}
+Remove DC with $u[n]=x[n]-\bar{x}$, where $\bar{x}=N^{-1}\sum_n x[n]$. Then apply
+\begin{align*}
+w[n]&=0.5-0.5\cos(2\pi n/(N-1)),\qquad v[n]=u[n]w[n],\\
+X[k]&=\sum_{n=0}^{N-1}v[n]e^{-j2\pi kn/M},\quad f_k=kf_s/M,\quad k=0,\ldots,M/2.
+\end{align*}
+The FFT computes the DFT efficiently. Zero padding to $M=2^{\lceil\log_2(4N)\rceil}$ gives $M=4096$ for $N=800$ and grid spacing 1.953 Hz. It samples the spectrum more densely but does not improve physical resolution. The displayed single-sided amplitude is $2|X[k]|/\sum_n w[n]$ (at the non-DC, non-Nyquist frequencies of interest). Hann windowing suppresses leakage from non-integer cycles at the cost of a wider main lobe.
+\subhead{2.3 Goertzel algorithm}
+At each target frequency $f_i$, define $c_i=2\cos(2\pi f_i/f_s)$. With initial states $s[-1]=s[-2]=0$, compute
+\begin{align*}
+s[n]&=v[n]+c_i s[n-1]-s[n-2],\\
+E_i&=s[N-1]^2+s[N-2]^2-c_i s[N-1]s[N-2].
+\end{align*}
+$E_i$ equals the squared magnitude of the DTFT of $v[n]$ at $f_i$. It is evaluated directly at all eight nominal frequencies; the FFT method instead linearly interpolates $|X[k]|^2$ at those same frequencies. Both methods feed the identical decision logic.
+\begin{center}\includegraphics[width=\linewidth]{wave_window.png}\figcap{Figure 2. Key 5 waveform and rectangular versus Hann spectra; the peaks are 770 and 1336 Hz.}\end{center}
+\newpage
+\heading{3. Simulation and detector design}
+\subhead{3.1 Common detection criteria}
+Let $P=N^{-1}\sum_n u[n]^2$, $W=\sum_n w[n]$, and $q_i=2E_i/(W^2\max(P,10^{-15}))$. Here $q_i$ estimates the fraction of frame power associated with a sinusoid at $f_i$. For the FFT, $E_i$ is interpolated from adjacent power bins: if $b=f_iM/f_s=k+\alpha$, $E_i=(1-\alpha)|X[k]|^2+\alpha|X[k+1]|^2$. The receiver chooses the maximum $q$ in each group; $q_{L,2},q_{H,2}$ denote the second largest values in the respective groups. The acceptance tests are:
+\begin{align*}
+\sqrt{P}&\geq0.004,\qquad \min(q_L,q_H)\geq0.075,\\
+D_L&=10\log_{10}\frac{q_L+\epsilon}{q_{L,2}+\epsilon}\geq6~\mathrm{dB},\quad
+D_H=10\log_{10}\frac{q_H+\epsilon}{q_{H,2}+\epsilon}\geq6~\mathrm{dB},\\
+|B|&=\left|10\log_{10}\frac{q_L+\epsilon}{q_H+\epsilon}\right|\leq8~\mathrm{dB},\quad \epsilon=10^{-15}.
+\end{align*}
+The RMS floor rejects silence, the component floor rejects weak tones, dominance rejects ambiguous groups, and the balance (twist) test rejects excessive low/high power imbalance. A--D are rejected. Frequencies are tested at nominal values; frequency drift is not explicitly estimated.
+
+Thresholds are engineering choices, not claims of compliance with a telephone standard. On an independent development set of 360 balanced valid frames at $-5,0,5$ dB and 360 invalid frames (silence, noise, single tone), the selected thresholds achieved \CalibrationAccuracy\% correct and \CalibrationFalse\% false acceptance. A grid of fraction floors 0.05--0.15 and dominance 3--9 dB was examined. The 0.075 floor is deliberately more conservative than 0.05 for untested interference; the 6 dB ratio requires approximately 4:1 dominance. These invalid samples do not establish speech robustness.
+\subhead{3.2 AWGN and Monte Carlo protocol}
+For clean power $P_s=N^{-1}\sum x[n]^2$, add independent Gaussian noise $\eta[n]\sim\mathcal{N}(0,\sigma^2)$:
+\begin{equation*}
+ y[n]=x[n]+\eta[n],\qquad \mathrm{SNR}_{\rm dB}=10\log_{10}(P_s/P_\eta),\qquad
+ \sigma^2=P_s\,10^{-\mathrm{SNR}_{\rm dB}/10}.
+\end{equation*}
+Each of eight SNR values ($-5$ to 30 dB, step 5 dB) uses 600 trials: 50 per key, 100 ms, independently randomized phase and noise. The two methods receive identical frames. Seed 2026 makes 4800 frames reproducible; development uses seed 111. The measured correct detection rate is $100C/R$, with $C$ correct outputs and $R$ attempted trials; rejected and wrong symbols are counted separately. The Gaussian variance targets the expected SNR, not an exactly forced per-trial SNR.
+\begin{center}\includegraphics[width=.79\linewidth]{snr.png}\figcap{Figure 3. Isolated-tone correct-detection rate against SNR. Curves overlap; the CSV contains the raw counts.}\end{center}
+\subhead{3.3 Continuous sequence decoding}
+At 8 kHz, frame size $N_f=320$ (40 ms) and hop $H=80$ (10 ms), so overlap is 75\%. Two consecutive equal accepted frames confirm an event; two misses release it. This avoids repeated detections of held keys. Identical consecutive keys require a silence gap (at least 100 ms recommended). Event timestamps approximate frame support. The sequence simulation uses 100 ms tones, 150 ms gaps, noise variance relative to active-tone power, and 20 randomized twelve-key sequences (240 keys) per SNR with seed 2027.
+\newpage
+\heading{4. Experiment and acquisition protocol}
+\subhead{4.1 Equipment and three recording conditions}
+The experiment uses a laptop microphone, a phone or smartphone DTMF app and Python sounddevice. The microphone records mono at its native rate, retaining the original WAV file without peak normalization. Adjust volume before acquisition to avoid saturation. Keep gain unchanged during a take. The recorder accepts three condition labels:
+\begin{center}\small\begin{tabular}{llll}\toprule
+Condition & Nominal distance & Environment & Planned keys\\\midrule
+quiet\_near & 20 cm & Quiet room & 60\\quiet\_far & 100 cm & Quiet room & 60\\noisy\_far & 100 cm & Background noise & 60\\\bottomrule\end{tabular}\end{center}
+For each condition, record five independently ordered sequences of all twelve keys. The collection program displays the ground truth before recording. Leave the first second without keypad tones, then play the listed sequence with approximately 100--200 ms tones and at least 100 ms gaps. Confirm the sequence actually played, not whether the decoder was correct. If the wrong sequence was pressed, retry; unlabelled raw takes remain available. Record actual device, distance, ambient noise, and notes in the manifest. The expected dataset contains 15 labelled WAV takes and 180 keys. These quantities are a protocol, not a claim that recordings have already been made.
+\subhead{4.2 Acquisition and preprocessing}
+PCM samples are converted to normalized floating-point amplitude, multichannel recordings are averaged, and native-rate recordings are resampled with SciPy's polyphase anti-aliasing filter. If the native rate is $f_r$ and $g=\gcd(8000,f_r)$, the rational resampling factors are $L=8000/g$ and $M_r=f_r/g$. The fraction of raw samples satisfying $|x|\geq0.999$ is reported as a clipping indicator. The continuous receiver then applies the same Hann, frequency analysis and thresholds as simulation.
+\subhead{4.3 Real SNR estimation and scoring}
+The first 0.8 s estimates noise power $P_b$ after DC removal. Let $P_{tb}$ be the average power of the central halves of detected tone events, excluding events overlapping the quiet interval. Assuming approximately stationary, additive uncorrelated background noise,
+\begin{equation*}
+ \widehat{P_s}=P_{tb}-P_b,\qquad \widehat{\mathrm{SNR}}=10\log_{10}\frac{P_{tb}-P_b}{P_b}.
+\end{equation*}
+Undefined estimates are left blank if no events are detected, $P_b$ is zero or the estimated signal power is nonpositive. Estimates are conditional on detected events, may be biased, and must not be equated with calibrated acoustic SNR. The report averages available estimates in dB per condition. A Levenshtein alignment with unit substitution, deletion and insertion costs compares decoded and expected sequences. With $C,S,D,I$ respectively matches, substitutions, deletions and insertions, $R=C+S+D$ is the number of intended keys. The match rate is $100C/R$; extra detections $I$ are reported separately. An error rate that also penalizes insertions is $100(S+D+I)/R$.
+\IfFileExists{../figures/real_wave.png}{\begin{center}\includegraphics[width=.68\linewidth]{real_wave.png}\figcap{Figure 4. Waveform and spectrum of a detected event from the first available real take.}\end{center}}{\begin{center}\fbox{\parbox{.86\linewidth}{\textbf{Experimental evidence pending.} No physical microphone recording has been supplied. The waveform, spectrum, SNR and measured success rates will be generated from real WAV files, not substituted by simulated data.}}\end{center}}
+\subhead{4.4 Reproduction command}
+Run \texttt{python main.py collect} in VS Code to collect the recordings. The CSV manifest stores the expected sequence, condition, silence duration and filename. Run \texttt{python generate\_all\_figures.py} to regenerate the experimental CSV tables, plots and LaTeX macros. Recompile this report after collection.
+\newpage
+\heading{5. Results and simulation/measurement discussion}
+\subhead{5.1 Simulation results}
+\begin{center}\small\begin{tabular}{rcc|rcc}\toprule
+\multicolumn{3}{c|}{Isolated tones (600 trials/point)} & \multicolumn{3}{c}{Continuous (240 keys/point)}\\
+SNR (dB)&FFT (\%)&Goertzel (\%)&SNR (dB)&FFT (\%)&Goertzel (\%)\\\midrule
+\CombinedRows\bottomrule\end{tabular}\end{center}
+Both estimators correctly classify 570 of 600 isolated tones at $-5$ dB and all 600 at each higher tested SNR in this run; the 30 failures at $-5$ dB are rejections rather than wrong keys. The identical curves show that dense FFT interpolation and direct-frequency Goertzel are comparable for these nominal frequencies. At $-5$ dB, the continuous receiver matched 239/240 intended keys but also inserted 36 extra events for each method. Its 99.6\% match rate therefore does not mean 99.6\% sequence correctness; the insertion-aware error rate is $100(1+36)/240\approx15.4\%$. At 0 dB and above, all 240 keys matched with no insertions in this simulation. Frame confirmation can recover weak events through overlap, but gaps in very noisy signals can trigger false detections.
+\subhead{5.2 Experimental comparison}
+For each condition, interpolate the continuous-simulation match rate at the mean estimated real SNR $s$ only when $-5\le s\le30$. For adjacent simulation points $(s_1,a_1)$ and $(s_2,a_2)$,
+\begin{equation*} a_{sim}(s)=a_1+\frac{s-s_1}{s_2-s_1}(a_2-a_1),\qquad \Delta a=a_{real}-a_{sim}(s).\end{equation*}
+The gap $\Delta a$ is expressed in percentage points (pp); no extrapolation is performed outside the measured SNR range. The table is regenerated from the manifest and does not contain synthetic measurements.
+\begin{center}\small\setlength{\tabcolsep}{3.5pt}\begin{tabular}{llrrrrr}\toprule
+Condition & Method & Keys & SNR (dB) & Real (\%) & Sim. (\%) & Gap (pp)\\\midrule
+\RealRows\bottomrule\end{tabular}\end{center}
+\IfFileExists{../figures/real_comparison.png}{\begin{center}\includegraphics[width=.62\linewidth]{real_comparison.png}\figcap{Figure 5. FFT real match rate versus the continuous AWGN baseline at estimated SNR. See real\_summary.csv for extra events.}\end{center}}{\begin{center}\includegraphics[width=.73\linewidth]{sequence_snr.png}\figcap{Figure 5. Continuous-sequence AWGN baseline; real comparison will replace this panel after collection.}\end{center}}
+\subhead{5.3 Interpretation and limitations of comparison}
+\RealStatus\ The simulated channel contains stationary white Gaussian noise and nominal equal-amplitude tones. A real microphone and phone speaker may attenuate one frequency relative to the other (twist), introduce reverberation that fills gaps, clip high amplitudes, or add colored and nonstationary interference such as speech. The application may produce a different tone duration or spacing. Automatic gain control and frequency response can change the measured RMS and noise estimate. Therefore, equal estimated SNR does not imply equal detection rate. Inspect actual failures and clipping in \texttt{real\_trials.csv}, and interpret the gap only after collecting the recordings. Real acoustic performance cannot be concluded from the current simulation alone.
+\newpage
+\heading{6. Algorithm comparison, conclusion and limitations}
+\subhead{6.1 Computational cost and benchmark}
+An FFT evaluates a complete spectrum in $O(M\log_2 M)$ time. A reference radix-2 complex FFT has $(M/2)\log_2M$ butterflies; each contains one complex multiplication and two complex additions. For $M=4096$ this is 24,576 butterflies (a reference count, not the exact real-FFT library operation count). Goertzel computes $K=8$ recurrences with one real multiplication and two real additions per sample per target plus a final power evaluation (four real multiplications: two squares and two for the cross term; two additions/subtractions). Thus the recurrence requires $KN=6400$ real multiplications and $2KN=12800$ real additions for $N=800$, plus 32 multiplications and 16 additions for the final powers. Coefficients and windows are precomputed; shared preprocessing and thresholding are omitted from operation counts. A streaming Goertzel implementation needs only two states per target, $O(K)$ state memory; this Python implementation uses SciPy \texttt{lfilter} arrays, not a minimal-memory streaming implementation.
+
+The timing benchmark uses the same 120 randomized 100 ms frames at 10 dB, warms each implementation, and takes the median of seven batch means, using \texttt{perf\_counter\_ns}. If a batch takes $\Delta t$ ns, its mean frame time in $\mu$s is $\Delta t/(120\cdot1000)$. The result includes preprocessing and decision logic, not recording or plotting.
+\begin{center}\small\begin{tabular}{lcc}\toprule
+Metric & FFT & Goertzel\\\midrule
+Median processing time ($\mu$s/frame)&\FFTTime&\GoertzelTime\\
+Spectral computation & $O(M\log M)$ & $O(KN)$\\
+Output & Full spectrum & Eight target powers\\\bottomrule\end{tabular}\end{center}
+In the initial execution, NumPy's optimized real FFT was faster despite Goertzel's smaller target set; reruns update the table. SciPy's eight filter calls and Python overhead affect results; timings are host- and implementation-dependent and do not predict the relative speed on a microcontroller.
+\subhead{6.2 Minimum-duration extension and speech study}
+\begin{center}\includegraphics[width=.64\linewidth]{duration.png}\figcap{Figure 6. Minimum-duration study: 300 isolated trials per duration/SNR, for each method.}\end{center}
+At 10 dB, 20 ms is the shortest tested duration attaining at least 95\% correct detection; at $-5$ dB, 100 ms is the shortest tested duration attaining 95\% for either method in this run. These are empirical results for isolated frames, not a guaranteed minimum for the continuous receiver. The optional talk-off analysis in the figure-generation script analyzes speech-only WAV files, reporting $I_{speech}/T_{speech}$ false events per minute. No speech recording is claimed here.
+\subhead{6.3 Conclusion}
+The implemented system generates all twelve keys, decodes nominal tones and sequences, reproduces Monte Carlo curves, and implements both spectral methods with shared decision criteria. Unit tests cover all keys at three durations, invalid inputs, repeated keys, noise scaling, resampling, alignment and the Goertzel power identity. The remaining physical validation consists of labelled recordings under three conditions and a live microphone demonstration. The most important limitations are noise-induced insertions, fixed thresholds, nominal-frequency matching and estimated rather than calibrated real SNR. Future improvements include adaptive noise thresholds, explicit frequency-tolerance tests and speech validation.
+\subhead{References and reproducibility}
+[1] Course handout, \textit{DSP \& Communications mini project, Topic 7}, specifications and marking scheme. [2] A. V. Oppenheim and R. W. Schafer, \textit{Discrete-Time Signal Processing}, 3rd ed., Pearson, 2010. [3] NumPy/SciPy documentation (FFT, lfilter, resample\_poly); Matplotlib and sounddevice library documentation. All plots and numerical tables are regenerated by \texttt{generate\_all\_figures.py}; source and raw data are organized in the repository.
+\end{document}
