@@ -1,0 +1,15 @@
+Python 3.13.5
+NumPy 2.3.5 SciPy 1.17.0 Matplotlib 3.10.8
+test_alignment (test_dsp.DSPTests.test_alignment) ... ok
+test_all_keys_all_durations (test_dsp.DSPTests.test_all_keys_all_durations) ... ok
+test_goertzel_direct_dtft (test_dsp.DSPTests.test_goertzel_direct_dtft) ... ok
+test_invalid (test_dsp.DSPTests.test_invalid) ... ok
+test_noise_power (test_dsp.DSPTests.test_noise_power) ... ok
+test_sequence_repeated_keys (test_dsp.DSPTests.test_sequence_repeated_keys) ... ok
+test_snr_estimator (test_dsp.DSPTests.test_snr_estimator) ... ok
+test_wav_resampling (test_dsp.DSPTests.test_wav_resampling) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.277s
+
+OK
