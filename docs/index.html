@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DTMF Lab · Tone simulator and decoder</title>
+<meta name="description" content="Play telephone tones, inspect their frequency pairs, and compare FFT and Goertzel decoding locally in your browser.">
+<link rel="stylesheet" href="lab.css">
+<script defer src="dsp.js"></script><script defer src="lab.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+ <div class="brand"><span class="mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 14v4m6-10v16m6-21v26m6-19v12m6-8v4"/></svg></span>DTMF <span>Lab</span></div>
+ <nav aria-label="Lab modes"><button data-mode="sim" aria-pressed="true">Simulator</button><button data-mode="file">Audio decoder</button><button data-mode="guide">Experiment</button></nav>
+ <a class="repo" href="https://github.com/scarletcodehub/DTMF_Decoder" target="_blank" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
+</div></header>
+<main class="wrap">
+ <div class="intro"><div><h1 id="title">Tone simulator</h1><p id="subtitle">Press a key to hear its two frequencies and see how the decoder reads them.</p></div>
+ <button id="help" class="soft"><span class="icon" data-i="book"></span> How it works</button></div>
+ <div class="layout">
+ <section class="card inputs">
+ <div id="sim">
+  <div class="line"><h2>Keypad</h2><button id="mute" class="text" aria-pressed="false"><span class="icon" data-i="sound"></span><span id="soundText">Sound on</span></button></div>
+  <div id="keys" class="keys" aria-label="Telephone keypad"></div>
+  <div class="line"><label for="sequence">Sequence</label><button class="text" id="all">All 12 keys</button></div>
+  <form id="seqform"><div class="field"><input id="sequence" value="52839017" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Enter 0–9, * or #" required><button type="button" id="clear" aria-label="Clear sequence"><span class="icon" data-i="x"></span></button></div>
+  <button class="primary full" id="run"><span class="icon" data-i="play"></span>Play &amp; decode</button></form>
+  <button class="text full" id="samples"><span class="icon" data-i="download"></span>Download 12 synthetic WAVs</button>
+ </div>
+ <div id="file" hidden>
+  <h2>Audio input</h2>
+  <label id="drop" for="wav"><span class="icon" data-i="upload"></span><b>Choose a WAV file</b><small>or drop it here · up to 60 s</small></label>
+  <input id="wav" type="file" accept=".wav,audio/wav" class="sr">
+  <div class="line"><h3>Microphone</h3><select id="seconds" aria-label="Recording duration"><option value="5">5 sec</option><option value="10" selected>10 sec</option><option value="15">15 sec</option><option value="30">30 sec</option></select></div>
+  <p>Play tones from a phone near your microphone. Leave a short pause between keys.</p>
+  <button class="primary full" id="rec"><span class="icon" data-i="mic"></span>Record &amp; decode</button>
+  <p class="notice">Audio stays on this device. Save a copy before switching inputs.</p>
+ </div>
+ <div id="guide" hidden>
+  <div class="line"><h2 id="condition">Quiet · 20 cm</h2><b id="progress">0 / 15</b></div>
+  <progress value="0" max="15" aria-label="Accepted recordings" id="meter"></progress>
+  <p id="directions"></p>
+  <label for="device">Phone &amp; tone app</label><input id="device" placeholder="e.g. Android, DTMF keypad" maxlength="80">
+  <label for="notes">Room notes</label><input id="notes" placeholder="Noise, distance, volume" maxlength="160">
+  <div id="cue"></div><p id="tip">Wait one second, then play these keys on your phone. Leave 200 ms gaps. Each take lasts 15 seconds.</p>
+  <button id="take" class="primary full"><span class="icon" data-i="mic"></span>Record take</button>
+  <div id="review" hidden><p>Did you press the listed keys in order? Keep detector errors if you played the sequence correctly.</p><button class="primary full" id="keep">Yes, keep take</button><button class="text full" id="retry">Wrong input · retry</button></div>
+  <button id="export" class="soft full" disabled>Download experiment ZIP</button>
+  <small>Stored only in this tab. Export before leaving. The ZIP includes WAVs and manifest.csv for Python.</small>
+ </div>
+ <p id="status" role="status"></p>
+ </section>
+ <div class="right">
+ <section class="scope" aria-label="Signal monitor">
+  <div class="line topline"><div class="caps"><span class="dot"></span> Signal monitor</div><div class="rate">8 kHz <span>/</span> <span id="source">Synthetic</span></div></div>
+  <div class="readouts">
+   <div class="symbol" id="key">5</div>
+   <div class="freq"><small>Low frequency</small><strong id="lo">770</strong> Hz</div>
+   <div class="freq high"><small>High frequency</small><strong id="hi">1336</strong> Hz</div>
+   <div class="tools"><button id="listen" aria-label="Play current signal" title="Play current signal"><span class="icon" data-i="play"></span></button><button id="save" aria-label="Download current WAV" title="Download current WAV"><span class="icon" data-i="download"></span></button></div>
+  </div>
+  <div id="events" aria-live="polite" hidden></div>
+  <div class="line chartline"><h3><i></i>Waveform</h3><small id="duration">100 ms</small></div>
+  <canvas id="wave" aria-label="Signal amplitude over time"></canvas>
+  <div class="line chartline"><h3><i></i>Frequency spectrum</h3><small>FFT · Hann window</small></div>
+  <canvas id="spectrum" aria-label="FFT amplitude by frequency"></canvas>
+ </section>
+ <section class="card settings">
+  <div><h3>Detector</h3><div class="toggle" id="method"><button aria-pressed="true" data-m="fft">FFT</button><button data-m="goertzel">Goertzel</button></div></div>
+  <div class="simonly"><div class="line"><label for="snr">Signal-to-noise</label><output id="db">20 dB</output></div><input id="snr" type="range" min="-5" max="30" value="20"></div>
+  <div class="simonly"><h3>Tone length</h3><div class="toggle" id="length"><button data-t="50">50</button><button data-t="75">75</button><button aria-pressed="true" data-t="100">100 ms</button></div></div>
+  <p id="privacy" hidden>Analysis runs in your browser. Select a decoded key to inspect its spectrum.</p>
+ </section>
+ </div>
+ </div>
+ <footer><span>Dual-tone multi-frequency decoding</span><span>FFT &amp; Goertzel · 8,000 samples/s</span></footer>
+</main>
+<dialog id="info"><div class="line"><h2>How it works</h2><button class="text" id="close" aria-label="Close"><span class="icon" data-i="x"></span></button></div>
+<p>Each telephone key combines a row frequency with a column frequency. Key 5 mixes 770 Hz and 1336 Hz. Find both peaks on the spectrum.</p>
+<table><thead><tr><th>Hz</th><th>1209</th><th>1336</th><th>1477</th></tr></thead><tbody id="matrix"></tbody></table>
+<p><b>Simulator.</b> Press a key or enter a sequence. Lower the signal-to-noise ratio to add more noise. Changing the detector reuses the same signal.</p>
+<p><b>FFT</b> measures a range of frequencies. <b>Goertzel</b> checks eight targets directly. Both reject weak or ambiguous pairs and unsupported A–D tones. The plot always shows an FFT.</p>
+<p><b>Audio decoder.</b> Record a phone playing DTMF or open a WAV. The decoder checks 40 ms frames every 10 ms and requires two matching frames.</p>
+<p><b>Experiment.</b> Collect five takes per condition, each with 12 shuffled keys. Save the ZIP and extract its data folder into a fresh project copy before running <code>generate_all_figures.py</code>. Keep microphone data private.</p>
+</dialog>
+</body></html>
